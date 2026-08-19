@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#101b34">
+  <link rel="icon" href="data:,">
+  <title>KAI FLOW｜客户全链路转化与流失预警</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <header class="topbar">
+    <a class="brand" href="#overview" aria-label="KAI FLOW 经营总览">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-copy">
+        <span class="brand-title">KAI FLOW</span>
+        <span class="brand-sub">DECISION SYSTEM</span>
+      </span>
+    </a>
+
+    <nav class="topnav" aria-label="页面区块">
+      <button class="active" type="button" data-scroll="overview">经营总览</button>
+      <button type="button" data-scroll="alerts">预警队列</button>
+      <button type="button" data-scroll="ranking">贡献排行</button>
+    </nav>
+
+    <div class="top-actions">
+      <span class="live-badge" id="dataStatus"><span aria-hidden="true"></span>连接数据</span>
+      <button class="icon-btn" id="refreshBtn" type="button" title="刷新数据" aria-label="刷新数据">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+      </button>
+      <span class="avatar" aria-label="运营工作台">OP</span>
+    </div>
+  </header>
+
+  <section class="hero-stage" id="overview" aria-labelledby="pageTitle">
+    <div class="hero-inner">
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">Conversion command</div>
+          <h1 id="pageTitle">客户全链路转化<br>与流失预警</h1>
+          <p class="page-subtitle">从一次扫码开始，找到流失、分配行动、验证挽回结果。</p>
+        </div>
+        <div class="head-actions" aria-label="看板筛选">
+          <label class="sr-only" for="periodSelect">时间范围</label>
+          <select id="periodSelect" class="select-control">
+            <option value="day">今日</option>
+            <option value="week">近 7 日</option>
+            <option value="month">近 30 日</option>
+          </select>
+          <label class="sr-only" for="projectSelect">项目组</label>
+          <select id="projectSelect" class="select-control">
+            <option value="all">全部项目组</option>
+            <option value="fod">fod 组</option>
+            <option value="zod">zod 组</option>
+            <option value="sod">sod 组</option>
+            <option value="cod">cod 组</option>
+            <option value="kod">kod 组</option>
+          </select>
+          <label class="sr-only" for="channelSelect">渠道</label>
+          <select id="channelSelect" class="select-control">
+            <option value="all">全部渠道</option>
+            <option value="视频号">视频号</option>
+            <option value="宣讲会">线下宣讲</option>
+            <option value="伙伴转介">伙伴转介</option>
+          </select>
+          <button class="btn" id="exportBtn" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>导出摘要
+          </button>
+          <p class="filter-scope-note">范围说明：时间作用行为分析与榜单；项目组作用行为分析与预警队列；渠道仅作用行为分析。</p>
+        </div>
+      </div>
+
+      <section class="journey-card" id="journeyCard" aria-labelledby="journeyTitle" aria-busy="true">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title" id="journeyTitle">客户旅程轨道</h2>
+            <p class="card-desc">点击任一环节，查看流失、转化效率与下一步动作</p>
+          </div>
+          <span class="meta-chip" id="journeyScope">正在同步</span>
+        </div>
+        <div class="journey-track" id="journeyTrack" aria-label="客户转化链路"></div>
+        <div class="journey-focus" id="journeyFocus"></div>
+        <div class="panel-state visible" id="journeyState" role="status" aria-live="polite">
+          <div class="loading-ring" aria-hidden="true"></div>
+          <strong>正在连接客户行为链路</strong>
+          <span>核对扫码、注册、入金和支付事件</span>
+        </div>
+      </section>
+
+      <div class="scroll-cue"><i aria-hidden="true"></i><span>滚轮展开四个经营结果</span></div>
+    </div>
+  </section>
+
+  <section class="metric-deck" id="metricDeck" tabindex="0" aria-label="四项核心经营结果，使用滚轮或左右方向键翻页">
+    <div class="metric-grid" id="metricGrid">
+      <article class="metric-card primary" data-index="01">
+        <div class="metric-label"><span>支付成功客户</span><span>RESULT</span></div>
+        <div class="metric-value" id="metricPaid">—</div>
+        <div class="metric-foot"><span class="delta" id="metricPaidDelta">等待数据</span><span>较上一周期</span></div>
+        <p class="metric-story">每一个支付成功客户，都能追溯到来源、项目组与完整行为链路。结果不再是孤立数字。</p>
+      </article>
+      <article class="metric-card" data-index="02">
+        <div class="metric-label"><span>扫码 → 支付转化率</span><span>RATE</span></div>
+        <div class="metric-value" id="metricConversion">—</div>
+        <div class="metric-foot"><span class="delta" id="metricConversionDelta">等待数据</span><span>链路整体效率</span></div>
+        <p class="metric-story">不只比较扫码量，而是比较一次触达最终变成有效支付的真实效率。</p>
+      </article>
+      <article class="metric-card" data-index="03">
+        <div class="metric-label"><span>待处理高意向预警</span><span>QUEUE</span></div>
+        <div class="metric-value" id="metricAlerts">—</div>
+        <div class="metric-foot"><span class="delta down" id="metricAlertsDelta">等待数据</span><span>优先处理 P0</span></div>
+        <p class="metric-story">预警不是一个红点，而是一条必须被项目组领取、命名并在时限内关闭的任务。</p>
+      </article>
+      <article class="metric-card" data-index="04">
+        <div class="metric-label"><span>72 小时挽回金额</span><span>RECOVER</span></div>
+        <div class="metric-value" id="metricRecovered">—</div>
+        <div class="metric-foot"><span class="delta" id="metricRecoveredDelta">等待数据</span><span id="recoveryRate">挽回率 —</span></div>
+        <p class="metric-story">失败订单继续跟踪 72 小时，用最终转化和挽回金额验证跟进是否真正有效。</p>
+      </article>
+    </div>
+    <div class="metric-deck-nav" aria-label="核心指标翻页">
+      <button class="active" type="button" data-metric-page="0" aria-label="查看第 1 项指标"></button>
+      <button type="button" data-metric-page="1" aria-label="查看第 2 项指标"></button>
+      <button type="button" data-metric-page="2" aria-label="查看第 3 项指标"></button>
+      <button type="button" data-metric-page="3" aria-label="查看第 4 项指标"></button>
+    </div>
+    <div class="metric-deck-count"><span id="metricPageCurrent">01</span> / 04 · CORE OUTCOMES</div>
+    <div class="metric-deck-hint" aria-hidden="true">滚轮或 ← → 翻页</div>
+  </section>
+
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="主导航">
+      <div class="nav-label">OPERATIONS</div>
+      <nav class="side-nav">
+        <button class="active" type="button" data-scroll="overview" title="经营总览"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg><span>经营总览</span></button>
+        <button type="button" data-scroll="alerts" title="预警队列"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg><span>预警队列</span></button>
+        <button type="button" data-scroll="ranking" title="贡献排行"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M8 21V11H4v10M14 21V3h-4v18M20 21v-6h-4v6"/></svg><span>贡献排行</span></button>
+        <button type="button" data-scroll="journeyCard" title="客户链路"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 12h4a4 4 0 0 0 4-4V5M7 12h4a4 4 0 0 1 4 4v3"/></svg><span>客户链路</span></button>
+      </nav>
+      <div class="sidebar-foot">
+        <div class="system-row"><span class="system-dot" id="systemDot"></span><span id="systemText">连接中</span></div>
+        <div class="sync-time" id="syncTime">SYNC —</div>
+      </div>
+    </aside>
+
+    <main class="workspace" id="main">
+      <section class="analytics-grid" aria-label="趋势与来源">
+        <article class="card chart-card" aria-labelledby="trendTitle">
+          <div class="card-head">
+            <div><h2 class="card-title" id="trendTitle">转化趋势</h2><p class="card-desc" id="trendDescription">按当前范围同步</p></div>
+            <div class="segmented" id="chartMetric" aria-label="趋势指标">
+              <button class="active" type="button" data-chart="paid_customers">支付成功</button>
+              <button type="button" data-chart="registrations">注册</button>
+              <button type="button" data-chart="alerts">预警</button>
+            </div>
+          </div>
+          <div class="chart-wrap"><svg id="trendChart" viewBox="0 0 640 220" role="img" aria-label="转化趋势折线图"></svg></div>
+          <div class="chart-caption"><span class="legend" id="chartLegend">支付成功</span><span>聚焦数据点查看明细</span></div>
+          <div class="inline-state" id="trendState" role="status"></div>
+        </article>
+
+        <article class="card source-card" aria-labelledby="sourceTitle">
+          <div class="card-head">
+            <div><h2 class="card-title" id="sourceTitle">高质量来源</h2><p class="card-desc">按最终支付转化率排序 · 仅随时间范围更新</p></div>
+            <span class="meta-chip">全局归因</span>
+          </div>
+          <div class="source-list" id="sourceList"></div>
+          <div class="inline-state" id="sourceState" role="status"></div>
+        </article>
+      </section>
+
+      <section class="squad-proposal" id="squadProposal" aria-labelledby="proposalTitle">
+        <div class="proposal-layout">
+          <div>
+            <div class="proposal-kicker">FIXED OPERATING RULE / NEXT STEP</div>
+            <h2 class="proposal-title" id="proposalTitle">固定运营规则：客户流专项小组 fod</h2>
+            <p class="proposal-copy"><strong>f = 客户流 Flow</strong>。按当前运营规则，fod 默认承接高意向客户流，从预警领取、专属代号到 72 小时转化复盘全程负责；其他项目组可按实际分工领取。</p>
+          </div>
+          <div class="proposal-flow" aria-label="专项跟进闭环">
+            <div class="proposal-step"><strong>fod 统一领取</strong><span>30 分钟内响应</span></div><span class="proposal-arrow" aria-hidden="true">→</span>
+            <div class="proposal-step"><strong>生成 ···od 代号</strong><span>一客一项目</span></div><span class="proposal-arrow" aria-hidden="true">→</span>
+            <div class="proposal-step"><strong>72 小时复盘</strong><span>按挽回结果评估</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card section-card" id="alerts" aria-labelledby="alertsTitle">
+        <div class="card-head">
+          <div><h2 class="card-title" id="alertsTitle">高意向客户预警队列</h2><p class="card-desc">项目组与优先级作用于队列；时间、渠道仅作用上方行为分析</p></div>
+          <div class="table-tools">
+            <div class="segmented" id="priorityFilter" aria-label="预警优先级筛选">
+              <button class="active" type="button" data-priority="all">全部</button>
+              <button type="button" data-priority="P0">P0</button>
+              <button type="button" data-priority="P1">P1</button>
+              <button type="button" data-priority="P2">P2</button>
+            </div>
+            <label class="sr-only" for="alertSearch">搜索匿名客户或项目组</label>
+            <input id="alertSearch" class="search" type="search" placeholder="搜索客户 / 项目组" autocomplete="off">
+            <button class="btn compact" id="retryAlerts" type="button" hidden>重试</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>匿名客户</th><th>触发原因</th><th>专项代号</th><th>归属</th><th>等待时间</th><th>优先级</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody id="alertRows"><tr><td class="empty-row" colspan="8"><span class="loading-ring small" aria-hidden="true"></span>正在同步预警队列</td></tr></tbody>
+          </table>
+        </div>
+        <div class="table-summary" id="alertSummary" aria-live="polite"></div>
+      </section>
+
+      <section class="rank-grid section-card" id="ranking" aria-label="贡献排行">
+        <article class="card">
+          <div class="card-head"><div><h2 class="card-title">项目组有效贡献榜</h2><p class="card-desc">综合有效转化、转化率与最终结果 · 仅随时间范围更新</p></div><span class="meta-chip">全局排名</span></div>
+          <div class="rank-list" id="teamRanking"></div>
+          <div class="inline-state" id="teamRankState" role="status"></div>
+        </article>
+        <article class="card">
+          <div class="card-head"><div><h2 class="card-title">创意内容真实贡献榜</h2><p class="card-desc">从转发、扫码一路归因至最终支付 · 仅随时间范围更新</p></div><span class="meta-chip">全局归因</span></div>
+          <div class="rank-list" id="contentRanking"></div>
+          <div class="inline-state" id="contentRankState" role="status"></div>
+        </article>
+      </section>
+    </main>
+
+    <aside class="insight-panel" aria-labelledby="insightTitle">
+      <div class="insight-head">
+        <div class="ai-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 3l1.2 4.2L17 9l-3.8 1.8L12 15l-1.2-4.2L7 9l3.8-1.8L12 3zM5 14l.8 2.2L8 17l-2.2.8L5 20l-.8-2.2L2 17l2.2-.8L5 14zM19 13l.8 2.2L22 16l-2.2.8L19 19l-.8-2.2L16 16l2.2-.8L19 13z"/></svg></div>
+        <div><div class="insight-title" id="insightTitle">决策助手</div><div class="insight-sub">基于当前筛选和选中环节</div></div>
+      </div>
+      <div class="insight-scroll">
+        <div class="context-box"><div class="context-label">CURRENT CONTEXT</div><div class="context-value" id="aiContext">等待链路数据</div></div>
+        <section class="insight-block"><h3>数据发现与运营规则</h3><div class="finding" id="aiFinding">连接数据后，这里会结合接口汇总与固定运营规则给出下一步动作。</div></section>
+        <section class="insight-block"><h3>数据依据</h3><ul class="evidence-list" id="aiEvidence"><li>数据证据来自当前接口汇总；建议部分会明确标注为固定运营规则</li></ul></section>
+        <section class="insight-block"><h3>今日行动</h3><div class="action-stack">
+          <div class="action-item"><span class="action-no">01</span><span class="action-text">领取 P0 支付失败预警</span><span class="action-count" id="actionP0">—</span></div>
+          <div class="action-item"><span class="action-no">02</span><span class="action-text">复盘最高流失环节</span><span class="action-count" id="actionDropoff">—</span></div>
+          <div class="action-item"><span class="action-no">03</span><span class="action-text">待处理预警（不随渠道）</span><span class="action-count" id="actionFailed">—</span></div>
+        </div></section>
+      </div>
+      <div class="insight-foot"><button class="btn ai" id="focusP0Btn" type="button">查看优先预警</button><div class="source-note">数据：当前接口汇总 · 建议：固定运营规则 · 需人工确认</div></div>
+    </aside>
+  </div>
+
+  <div class="sync-recovery" id="syncRecovery" role="alert" hidden>
+    <div><strong>操作已保存，部分看板尚未同步</strong><span id="syncRecoveryText">请重新同步相关数据。</span></div>
+    <button class="btn primary compact" id="retrySyncBtn" type="button">重新同步看板</button>
+  </div>
+
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="drawer" id="detailDrawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" aria-hidden="true">
+    <div class="drawer-head">
+      <div><div class="eyebrow">Customer trace</div><h2 class="drawer-title" id="drawerTitle">客户行为链路</h2></div>
+      <button class="icon-btn" id="closeDrawer" type="button" aria-label="关闭详情"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+    </div>
+    <div class="drawer-body" id="drawerBody"><div class="drawer-loading"><span class="loading-ring" aria-hidden="true"></span>正在读取客户链路</div></div>
+    <div class="drawer-foot">
+      <button class="btn" id="markIgnoreBtn" type="button">关闭跟进</button>
+      <button class="btn primary" id="drawerTakeBtn" type="button">领取并跟进</button>
+    </div>
+  </aside>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="sr-only" id="liveRegion" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

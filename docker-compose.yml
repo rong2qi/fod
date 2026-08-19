@@ -1,0 +1,101 @@
+name: fod
+
+x-app-common: &app-common
+  image: "fod-app:${FOD_IMAGE_TAG:-local}"
+  env_file:
+    - "${FOD_ENV_FILE:-/opt/fod/secrets/fod.env}"
+  networks:
+    - fod-internal
+  restart: unless-stopped
+  init: true
+  read_only: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=64m
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+services:
+  fod-db:
+    image: postgres:16-alpine
+    env_file:
+      - "${FOD_ENV_FILE:-/opt/fod/secrets/fod.env}"
+    volumes:
+      - type: bind
+        source: "${FOD_DATA_DIR:-/opt/fod/data}/postgres"
+        target: /var/lib/postgresql/data
+    networks:
+      - fod-internal
+    restart: unless-stopped
+    shm_size: 256mb
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready --username=\"$$POSTGRES_USER\" --dbname=\"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  fod-app:
+    <<: *app-common
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        alembic upgrade head
+        exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers
+    depends_on:
+      fod-db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:4321:8000"
+    # Docker does not publish host ports from an `internal: true` network on
+    # every supported engine. Keep database traffic on the isolated data
+    # plane, and give only the API a normal bridge for the loopback binding.
+    networks:
+      - fod-internal
+      - fod-edge
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).read()"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  fod-worker:
+    <<: *app-common
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      fod-app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "/srv/fod/check_worker_heartbeat.py"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+
+networks:
+  fod-internal:
+    name: fod-internal
+    internal: true
+  fod-edge:
+    name: fod-edge

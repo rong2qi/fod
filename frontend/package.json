@@ -1,0 +1,13 @@
+{
+  "name": "fod-dashboard-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "check": "node --check api.js && node --check app.js && node --check smoke.playwright.cjs && node --check real-api.playwright.cjs",
+    "smoke": "node smoke.playwright.cjs",
+    "real-api": "node real-api.playwright.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}

@@ -1,0 +1,17 @@
+# This block is inserted inside the existing public Caddy site.
+# `{{FOD_BASIC_AUTH_HASH}}` is replaced from /opt/fod/secrets/basic-auth.hash.
+# BEGIN FOD MANAGED ROUTES
+@fod_without_trailing_slash path /fod
+redir @fod_without_trailing_slash /fod/ 308
+
+handle_path /fod/* {
+    basic_auth {
+        fod-admin {{FOD_BASIC_AUTH_HASH}}
+    }
+
+    reverse_proxy http://127.0.0.1:4321 {
+        header_up -Authorization
+        header_up X-Forwarded-Prefix /fod
+    }
+}
+# END FOD MANAGED ROUTES

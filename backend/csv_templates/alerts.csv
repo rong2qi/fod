@@ -1,0 +1,2 @@
+dedupe_key,customer_key,alert_type,reason,priority,status,score,source_name,amount,currency,project_group,project_code,claimed_by,created_at,updated_at,next_followup_at,version
+manual:cus_demo_0001:payment_failed,cus_demo_0001,payment_failed,支付失败后仍未完成支付,P0,open,95,视频号 · flow-poster-01,2680.00,CNY,,,,2026-08-19T09:30:00+08:00,2026-08-19T09:30:00+08:00,,1

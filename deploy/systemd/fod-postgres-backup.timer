@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the FOD PostgreSQL backup every day
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 Asia/Shanghai
+RandomizedDelaySec=15m
+Persistent=true
+Unit=fod-postgres-backup.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,7 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = [
+  "error",
+  "ignore:.*'crypt' is deprecated.*:DeprecationWarning",
+]
