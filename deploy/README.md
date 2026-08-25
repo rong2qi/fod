@@ -98,12 +98,14 @@ sudo bash /opt/fod/current/deploy/scripts/verify-postgres-backup.sh \
   /opt/fod/backups/postgres/fod_<timestamp>.dump
 ```
 
-恢复必须先在无网络、无宿主机端口、tmpfs 数据目录的隔离 PostgreSQL 中演练，不能直接覆盖生产库：
+恢复必须先在无网络、无宿主机端口、tmpfs 数据目录的隔离 PostgreSQL 中演练，不能直接覆盖生产库。演练除校验 archive、表和 Alembic revision 外，还会验证五张核心业务表的非负行数，以及一组无真实客户信息的 event/alert/followup 关联标记。当前过渡 fixture 使用默认标记；正式数据切换后，必须在变更方案中预先指定等价的非生产验证标记，不能关闭或绕过此检查：
 
 ```bash
 sudo bash /opt/fod/current/deploy/scripts/restore-postgres-drill.sh \
   /opt/fod/backups/postgres/fod_<timestamp>.dump
 ```
+
+本仓库的本地离线测试只验证上述脚本的控制逻辑和失败分支；它不证明实际 Docker 容器重启、Docker healthcheck、Caddy、PostgreSQL dump/restore、systemd timer、异机备份、公网 TLS、云可用性或正式数据切换。
 
 上述本机 7 天副本无法抵御整机或云盘丢失。正式业务数据接入前，必须把已验证的 `.dump` 与 `.sha256` 同步到受控异机/对象存储，并为备份失败配置告警。
 

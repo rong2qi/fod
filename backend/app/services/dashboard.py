@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Iterable
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from ..config import Settings
@@ -98,10 +98,13 @@ def _alert_counts(
     start: datetime,
     end: datetime,
     group_id: int | None,
+    channel: str | None,
 ) -> tuple[int, int, int, int]:
     filters = [CustomerAlert.created_at >= start, CustomerAlert.created_at < end]
     if group_id is not None:
-        filters.append(or_(CustomerAlert.project_group_id == group_id, CustomerAlert.project_group_id.is_(None)))
+        filters.append(CustomerAlert.source_project_group_id == group_id)
+    if channel:
+        filters.append(CustomerAlert.channel == channel)
     rows = db.scalars(select(CustomerAlert).where(*filters)).all()
     active = [row for row in rows if row.status in OPEN_ALERT_STATUSES]
     payment_failures = [row for row in rows if row.alert_type == "payment_failed"]
@@ -124,7 +127,7 @@ def _metrics_for_window(
     recovered_amount = sum(
         Decimal(event.amount or 0) for event in events if event.event_type == "recovered_payment"
     )
-    open_alerts, p0_alerts, failed, recovered = _alert_counts(db, start, end, group_id)
+    open_alerts, p0_alerts, failed, recovered = _alert_counts(db, start, end, group_id, channel)
     metrics = OverviewMetrics(
         paid_customers=paid,
         scan_to_payment_rate=round(paid / scans * 100, 1) if scans else 0.0,
@@ -186,9 +189,9 @@ def get_trend(
     events = db.scalars(_event_query(start, end, group_id, channel)).all()
     alerts_query = select(CustomerAlert).where(CustomerAlert.created_at >= start, CustomerAlert.created_at < end)
     if group_id is not None:
-        alerts_query = alerts_query.where(
-            or_(CustomerAlert.project_group_id == group_id, CustomerAlert.project_group_id.is_(None))
-        )
+        alerts_query = alerts_query.where(CustomerAlert.source_project_group_id == group_id)
+    if channel:
+        alerts_query = alerts_query.where(CustomerAlert.channel == channel)
     alerts = db.scalars(alerts_query).all()
 
     values: dict[str, dict[date, set[str] | int]] = {
@@ -250,11 +253,18 @@ def _attribution_rows(events: list[CustomerEvent], attribute: str) -> list[Attri
     ]
 
 
-def get_rankings(db: Session, settings: Settings, period: str) -> RankingsResponse:
+def get_rankings(
+    db: Session,
+    settings: Settings,
+    period: str,
+    project_group: str | None,
+    channel: str | None,
+) -> RankingsResponse:
     start, end, prior_start, prior_end = comparison_windows(period, settings.timezone)
+    group_id = _group_id(db, project_group)
     groups = db.scalars(select(ProjectGroup).where(ProjectGroup.is_active.is_(True)).order_by(ProjectGroup.code)).all()
-    events = db.scalars(_event_query(start, end, None, None)).all()
-    previous_events = db.scalars(_event_query(prior_start, prior_end, None, None)).all()
+    events = db.scalars(_event_query(start, end, group_id, channel)).all()
+    previous_events = db.scalars(_event_query(prior_start, prior_end, group_id, channel)).all()
     group_rows: list[tuple[str, float, int, float, float]] = []
     for group in groups:
         bucket = [event for event in events if event.project_group_id == group.id]

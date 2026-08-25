@@ -7,6 +7,8 @@ from decimal import Decimal
 from sqlalchemy import case, func, select, update
 from sqlalchemy.orm import Session
 
+from ..auth import Principal
+
 from ..models import AuditLog, CustomerAlert, CustomerEvent, FollowupRecord, ProjectGroup, utcnow
 from ..schemas import (
     AlertDetail,
@@ -66,6 +68,18 @@ STATUS_BY_RESULT = {
 }
 
 
+def _active_group_id(db: Session, code: str) -> int:
+    group_id = db.scalar(
+        select(ProjectGroup.id).where(
+            ProjectGroup.code == code.lower(),
+            ProjectGroup.is_active.is_(True),
+        )
+    )
+    if group_id is None:
+        raise WorkflowError(422, "unknown_project_group", "项目组不存在或已停用")
+    return group_id
+
+
 def recommended_code(alert: CustomerAlert) -> str:
     prefix = ALERT_PREFIXES.get(alert.alert_type, "flow")
     customer_suffix = "".join(character for character in alert.customer_key.lower() if character.isalnum())[-4:] or "cust"
@@ -85,6 +99,8 @@ def _summary(alert: CustomerAlert) -> AlertSummary:
         source_name=alert.source_name,
         amount=float(alert.amount) if alert.amount is not None else None,
         currency=alert.currency,
+        source_project_group=alert.source_project_group.code if alert.source_project_group else None,
+        channel=alert.channel,
         project_group=alert.project_group.code if alert.project_group else None,
         project_code=alert.project_code,
         next_followup_at=alert.next_followup_at,
@@ -103,6 +119,8 @@ def list_alerts(
     priority: str | None,
     alert_type: str | None,
     project_group: str | None,
+    source_project_group: str | None,
+    channel: str | None,
 ) -> AlertListResponse:
     filters = []
     if status:
@@ -112,10 +130,11 @@ def list_alerts(
     if alert_type:
         filters.append(CustomerAlert.alert_type == alert_type)
     if project_group:
-        group_id = db.scalar(select(ProjectGroup.id).where(ProjectGroup.code == project_group.lower()))
-        if group_id is None:
-            return AlertListResponse(items=[], total=0, page=page, page_size=page_size)
-        filters.append(CustomerAlert.project_group_id == group_id)
+        filters.append(CustomerAlert.project_group_id == _active_group_id(db, project_group))
+    if source_project_group:
+        filters.append(CustomerAlert.source_project_group_id == _active_group_id(db, source_project_group))
+    if channel:
+        filters.append(CustomerAlert.channel == channel)
     total = db.scalar(select(func.count(CustomerAlert.id)).where(*filters)) or 0
     priority_order = case((CustomerAlert.priority == "P0", 0), (CustomerAlert.priority == "P1", 1), else_=2)
     statement = (
@@ -233,7 +252,7 @@ def claim_alert(
     db: Session,
     alert_id: str,
     payload: ClaimAlertRequest,
-    actor: str,
+    actor: Principal,
     request_id: str | None,
 ) -> AlertDetail:
     group = db.scalar(
@@ -256,7 +275,7 @@ def claim_alert(
         .values(
             project_group_id=group.id,
             project_code=payload.project_code,
-            claimed_by=actor,
+            claimed_by=actor.audit_actor,
             status="claimed",
             updated_at=now,
             version=CustomerAlert.version + 1,
@@ -278,7 +297,7 @@ def claim_alert(
             entity_type="customer_alert",
             entity_id=alert_id,
             action="claim",
-            actor=actor,
+            actor=actor.audit_actor,
             before_state=before_state,
             after_state=after_state,
             request_id=request_id,
@@ -293,7 +312,7 @@ def update_result(
     db: Session,
     alert_id: str,
     payload: UpdateAlertResultRequest,
-    actor: str,
+    actor: Principal,
     request_id: str | None,
 ) -> AlertDetail:
     before = db.get(CustomerAlert, alert_id)
@@ -330,7 +349,7 @@ def update_result(
             project_group_id=before.project_group_id,
             project_code=before.project_code,
             next_followup_at=payload.next_followup_at,
-            actor=actor,
+            actor=actor.audit_actor,
             created_at=now,
         )
     )
@@ -347,7 +366,7 @@ def update_result(
             entity_type="customer_alert",
             entity_id=alert_id,
             action="update_result",
-            actor=actor,
+            actor=actor.audit_actor,
             before_state=before_state,
             after_state=after_state,
             request_id=request_id,

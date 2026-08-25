@@ -37,6 +37,28 @@ async function main() {
     await page.selectOption('#channelSelect', '视频号');
     await page.locator('#dataStatus').filter({ hasText: '数据已连接' }).waitFor();
     assert.equal(await page.locator('#journeyState').evaluate((node) => node.classList.contains('visible')), false);
+    const sourceConsistency = await page.evaluate(async () => {
+      const query = new URLSearchParams({ period: 'day', project_group: 'zod', channel: '视频号' });
+      const read = async (path) => {
+        const response = await fetch(`./api/v1/${path}`);
+        if (!response.ok) throw new Error(`${path} failed: ${response.status}`);
+        return response.json();
+      };
+      const [overview, trend, rankings, alerts] = await Promise.all([
+        read(`dashboard/overview?${query}`),
+        read(`dashboard/trend?${query}&days=7`),
+        read(`rankings?${query}`),
+        read('alerts?source_project_group=zod&channel=%E8%A7%86%E9%A2%91%E5%8F%B7&page_size=100'),
+      ]);
+      return { overview, trend, rankings, alerts };
+    });
+    const activeSourceAlerts = sourceConsistency.alerts.items.filter((item) => (
+      ['open', 'claimed', 'waiting_feedback', 'scheduled_callback'].includes(item.status)
+    ));
+    const trendAlerts = sourceConsistency.trend.series.find((series) => series.key === 'alerts');
+    assert.equal(sourceConsistency.overview.metrics.open_alerts, activeSourceAlerts.length);
+    assert.equal(trendAlerts.points.reduce((total, point) => total + point.value, 0), sourceConsistency.alerts.total);
+    assert.ok(sourceConsistency.rankings.project_groups.some((row) => row.name === 'zod'));
     await page.selectOption('#channelSelect', 'all');
     await page.locator('#dataStatus').filter({ hasText: '数据已连接' }).waitFor();
 

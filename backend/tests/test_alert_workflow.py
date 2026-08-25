@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import AuditLog, CustomerAlert, FollowupRecord
+from app.auth import Principal
 from app.schemas import ClaimAlertRequest
 from app.services.alerts import WorkflowError, claim_alert
 
@@ -75,7 +76,6 @@ def test_claim_and_each_followup_result_write_timeline_and_audit(
     claim_response = client.post(
         f"/api/v1/alerts/{alert.id}/claim",
         json={"project_group": "zod", "project_code": "flow-001od", "expected_version": 1},
-        headers={"X-FOD-Actor": "tester"},
     )
 
     assert claim_response.status_code == 200
@@ -94,7 +94,6 @@ def test_claim_and_each_followup_result_write_timeline_and_audit(
     update_response = client.patch(
         f"/api/v1/alerts/{alert.id}/result",
         json=payload,
-        headers={"X-FOD-Actor": "tester"},
     )
 
     assert update_response.status_code == 200
@@ -110,7 +109,7 @@ def test_claim_and_each_followup_result_write_timeline_and_audit(
     ).all()
     followups = db.scalars(select(FollowupRecord).where(FollowupRecord.alert_id == alert.id)).all()
     assert [audit.action for audit in audits] == ["claim", "update_result"]
-    assert all(audit.actor == "tester" for audit in audits)
+    assert all(audit.actor == "user:test-user" for audit in audits)
     assert len(followups) == 1
     assert followups[0].result == result
 
@@ -131,7 +130,7 @@ def test_concurrent_claim_allows_exactly_one_winner(db: Session, session_factory
                         project_code=f"flow-{actor}od",
                         expected_version=1,
                     ),
-                    actor,
+                    Principal(actor, "test-org", f"{actor}@example.invalid", actor, frozenset({"ops_admin"}), f"session-{actor}"),
                     f"request-{actor}",
                 )
                 return "success", detail.version
@@ -148,3 +147,16 @@ def test_concurrent_claim_allows_exactly_one_winner(db: Session, session_factory
     assert stored.status == "claimed"
     assert stored.version == 2
     assert db.scalar(select(func.count(AuditLog.id)).where(AuditLog.entity_id == alert.id)) == 1
+
+
+def test_client_actor_header_is_not_a_trusted_audit_identity(client, db: Session, groups) -> None:
+    alert = _create_open_alert(db, "spoof")
+    response = client.post(
+        f"/api/v1/alerts/{alert.id}/claim",
+        json={"project_group": "zod", "project_code": "flow-spoofod", "expected_version": 1},
+        headers={"X-FOD-Actor": "attacker@invalid"},
+    )
+    assert response.status_code == 200
+    audit = db.scalar(select(AuditLog).where(AuditLog.entity_id == alert.id))
+    assert audit is not None
+    assert audit.actor == "user:test-user"

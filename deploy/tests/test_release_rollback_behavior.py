@@ -69,7 +69,7 @@ rm() {{ printf 'rm %s\n' "$*"; return 0; }}
         return result, result.stdout
 
     def test_failed_first_release_removes_only_new_route_and_stack(self) -> None:
-        with tempfile.TemporaryDirectory(dir=SCRIPTS.parents[1]) as directory:
+        with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             body = """
 old_release=''
@@ -90,7 +90,7 @@ rollback_on_error 23
             self.assertNotIn("caddy-route.sh install", calls)
 
     def test_failed_update_restores_old_stack_and_route(self) -> None:
-        with tempfile.TemporaryDirectory(dir=SCRIPTS.parents[1]) as directory:
+        with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             body = """
 old_release="$RELEASES_DIR/old"
@@ -110,7 +110,7 @@ rollback_on_error 24
             self.assertNotIn("caddy-route.sh remove", calls)
 
     def test_failed_explicit_rollback_restores_original_containers(self) -> None:
-        with tempfile.TemporaryDirectory(dir=SCRIPTS.parents[1]) as directory:
+        with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             body = """
 current="$RELEASES_DIR/old"

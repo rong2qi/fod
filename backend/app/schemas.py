@@ -110,6 +110,8 @@ class AlertSummary(BaseModel):
     source_name: str | None
     amount: float | None
     currency: str
+    source_project_group: str | None
+    channel: str | None
     project_group: str | None
     project_code: str | None
     next_followup_at: datetime | None

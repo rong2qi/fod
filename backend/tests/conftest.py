@@ -15,6 +15,7 @@ os.environ["SEED_ON_START"] = "false"
 os.environ["APP_TIMEZONE"] = "Asia/Shanghai"
 
 from app.config import Settings  # noqa: E402
+from app.auth import Principal, get_principal, verify_write_request  # noqa: E402
 from app.database import Base, get_db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import ProjectGroup  # noqa: E402
@@ -78,6 +79,11 @@ def client(session_factory) -> Iterator[TestClient]:
             yield session
 
     app.dependency_overrides[get_db] = override_get_db
+    # Test transport wiring is explicit dependency injection, never a runtime
+    # configuration switch or a production authentication bypass.
+    principal = Principal("test-user", "test-org", "tester@example.invalid", "Test Operator", frozenset({"ops_admin"}), "test-session")
+    app.dependency_overrides[get_principal] = lambda: principal
+    app.dependency_overrides[verify_write_request] = lambda: principal
     test_client = TestClient(app)
     try:
         yield test_client

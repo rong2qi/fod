@@ -42,6 +42,8 @@ def _alert_row(**overrides: str) -> dict[str, str]:
         "source_name": "视频号",
         "amount": "2680.00",
         "currency": "CNY",
+        "source_project_group": "zod",
+        "channel": "视频号",
         "project_group": "zod",
         "project_code": "flow-001od",
         "claimed_by": "csv-import",
@@ -118,6 +120,8 @@ def test_alert_project_code_and_historical_followup_import(db: Session, groups) 
     assert alert_report.committed is True
     alert = db.scalar(select(CustomerAlert).where(CustomerAlert.dedupe_key == "csv:alert:001"))
     assert alert is not None
+    assert alert.source_project_group_id == groups["zod"].id
+    assert alert.channel == "视频号"
 
     followup_row = {
         "id": "00000000-0000-4000-8000-000000000001",

@@ -1,6 +1,8 @@
 const API_ROOT = new URL('./api/v1/', import.meta.url);
 const APP_ROOT = new URL('./', import.meta.url);
+const AUTH_ROOT = new URL('./auth/', import.meta.url);
 const DEFAULT_TIMEOUT = 15_000;
+let csrfToken = '';
 
 export class ApiError extends Error {
   constructor(message, { status = 0, code = 'request_failed', payload = null } = {}) {
@@ -55,6 +57,7 @@ async function request(path, { method = 'GET', query, body, timeout = DEFAULT_TI
       headers: {
         Accept: 'application/json',
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(['GET', 'HEAD', 'OPTIONS'].includes(method) ? {} : { 'X-CSRF-Token': csrfToken }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
@@ -65,6 +68,7 @@ async function request(path, { method = 'GET', query, body, timeout = DEFAULT_TI
         ? '这条预警刚刚被其他人更新，请刷新后重试。'
         : `数据请求失败（${response.status}）`;
       const code = payload?.error?.code || payload?.code || payload?.detail?.code || `http_${response.status}`;
+      if (response.status === 401) window.location.assign(new URL('login', AUTH_ROOT).toString());
       throw new ApiError(errorMessage(payload, fallback), { status: response.status, code, payload });
     }
     return payload;
@@ -89,6 +93,22 @@ function dashboardQuery(filters) {
 }
 
 export const api = {
+  async me(options = {}) {
+    const profile = await request('auth/me', { base: API_ROOT, ...options });
+    csrfToken = profile.csrf_token || '';
+    return profile;
+  },
+
+  loginUrl() {
+    return new URL('login', AUTH_ROOT).toString();
+  },
+
+  async logout(options = {}) {
+    const result = await request('logout', { method: 'POST', base: AUTH_ROOT, ...options });
+    csrfToken = '';
+    return result;
+  },
+
   overview(filters, options = {}) {
     return request('dashboard/overview', { query: dashboardQuery(filters), ...options });
   },
@@ -98,7 +118,7 @@ export const api = {
   },
 
   rankings(filters, options = {}) {
-    return request('rankings', { query: { period: filters.period }, ...options });
+    return request('rankings', { query: dashboardQuery(filters), ...options });
   },
 
   alerts(filters, options = {}) {
@@ -108,6 +128,8 @@ export const api = {
         page_size: filters.pageSize || 50,
         priority: filters.priority,
         project_group: filters.project,
+        source_project_group: filters.project,
+        channel: filters.channel,
       },
       ...options,
     });

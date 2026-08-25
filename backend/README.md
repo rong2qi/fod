@@ -6,8 +6,8 @@ The FastAPI application serves the production dashboard and the versioned API. A
 
 - `GET /api/v1/dashboard/overview?period=day|week|month&project_group=&channel=` returns the four-step funnel, the four presentation metrics plus P0/recovery context, and previous-period comparisons.
 - `GET /api/v1/dashboard/trend?period=day&days=14` returns aligned daily series for registration, payment and alerts. `day` uses the requested 7–90 day history, while `week` and `month` use daily points for the latest 7 and 30 local calendar days.
-- `GET /api/v1/rankings?period=day` returns project-group, content and channel rankings. `is_champion` is calculated from the current query, not stored styling.
-- `GET /api/v1/alerts` supports `page`, `page_size`, `status`, `priority`, `alert_type`, and `project_group` filters.
+- `GET /api/v1/rankings?period=day&project_group=&channel=` returns project-group, content and channel rankings from the same filtered event set. `is_champion` is calculated from the current query, not stored styling.
+- `GET /api/v1/alerts` supports `page`, `page_size`, `status`, `priority`, `alert_type`, `project_group` (claim responsibility), `source_project_group`, and `channel` filters.
 - `GET /api/v1/alerts/{id}` includes the anonymous customer's event, claim and follow-up timeline.
 - `POST /api/v1/alerts/{id}/claim` accepts `{project_group, project_code, expected_version}`.
 - `PATCH /api/v1/alerts/{id}/result` accepts `{result, note?, next_followup_at?, expected_version}`. Results are `continue_followup`, `waiting_feedback`, `scheduled_callback`, `converted`, and `closed`.
@@ -26,7 +26,29 @@ python -m app.worker
 pytest
 ```
 
-The worker creates idempotent rule alerts from new event data and refreshes day/week/month metric snapshots. Set `WORKER_RUN_ONCE=true` for an operational one-shot.
+## Authentication bootstrap (single organization only)
+
+This release is deliberately **single organization**: its existing business
+tables have no tenant identifier and must not be used as multi-tenant storage.
+After migrations and after configuring the OIDC BFF values, provision the first
+authorized administrator from a controlled host:
+
+```bash
+python -m app.bootstrap_admin \
+  --organization-slug fod \
+  --organization-name "FOD" \
+  --subject "issuer-assigned-subject" \
+  --email admin@example.com \
+  --display-name "First Admin"
+```
+
+The command uses the configured `OIDC_ISSUER_URL`, grants only `app_admin`, and
+is idempotent only when every supplied identifier matches the existing record.
+It refuses a second organization, identity conflicts, and pre-existing broader
+roles. Do not pass ID tokens, OIDC client secrets, Fernet keys, or session
+tokens on its command line.
+
+The worker creates idempotent rule alerts from new event data and refreshes day/week/month metric snapshots. Dashboard overview, trend and rankings always calculate from current event and alert data; snapshots are not a user-visible read source and have no user-visible freshness SLA. Set `WORKER_RUN_ONCE=true` for an operational one-shot.
 
 Before replacing transitional seed rows with production CSV data, preview and then explicitly purge only marked seed data:
 

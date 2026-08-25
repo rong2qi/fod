@@ -68,6 +68,7 @@ const FOLLOWUP_RESULTS = [
 ];
 
 const state = {
+  user: null,
   filters: {
     period: 'day',
     project: 'all',
@@ -524,7 +525,7 @@ function renderAlerts() {
         <td>${escapeHtml(waitLabel(alert))}</td>
         <td><span class="status ${escapeHtml(String(alert.priority).toLowerCase())}">${escapeHtml(alert.priority)}</span></td>
         <td><span class="status ${status.className}">${escapeHtml(status.label)}</span></td>
-        <td><button class="row-action" type="button" data-alert-action="${escapeHtml(alert.id)}">${action}</button></td>
+        <td><button class="row-action" type="button" data-alert-action="${escapeHtml(alert.id)}"${alert.status === 'open' && !state.user?.capabilities?.includes('business.write') ? ' hidden' : ''}>${action}</button></td>
       </tr>`;
     }).join('');
   }
@@ -580,9 +581,11 @@ function renderDrawerDetail(alert) {
     <div class="drawer-advice"><strong>建议下一步</strong><div style="margin-top:5px">${escapeHtml(ALERT_ADVICE[alert.alert_type] || '结合客户行为链路确认下一步负责人、动作和处理时限。')}</div><div class="card-desc" style="margin-top:8px">专项代号：${escapeHtml(code)} · 潜在转化金额：${escapeHtml(amount)} · 版本 ${escapeHtml(alert.version)}</div></div>`;
 
   const terminal = ['converted', 'closed'].includes(alert.status);
-  $('#drawerTakeBtn').disabled = terminal;
+  const mayWrite = state.user?.capabilities?.includes('business.write');
+  $('#drawerTakeBtn').disabled = terminal || !mayWrite;
+  $('#drawerTakeBtn').hidden = !mayWrite;
   $('#drawerTakeBtn').textContent = terminal ? '跟进已结束' : alert.status === 'open' ? '领取并跟进' : '更新跟进结果 ▾';
-  $('#markIgnoreBtn').hidden = terminal || alert.status === 'open';
+  $('#markIgnoreBtn').hidden = terminal || alert.status === 'open' || !mayWrite;
   $('#drawerTitle').textContent = `${customer} · 客户行为链路`;
 }
 
@@ -873,6 +876,7 @@ function updateSyncTime(value) {
 }
 
 async function loadDashboard({ announceResult = false } = {}) {
+  const canBusinessRead = state.user?.capabilities?.includes('business.read');
   const sequence = ++state.refreshSequence;
   state.requestController?.abort();
   state.alertsController?.abort();
@@ -886,14 +890,14 @@ async function loadDashboard({ announceResult = false } = {}) {
   showInlineState('#sourceState', 'loading', '正在同步来源');
   showInlineState('#teamRankState', 'loading', '正在同步排名');
   showInlineState('#contentRankState', 'loading', '正在同步排名');
-  $('#alertRows').innerHTML = '<tr><td class="empty-row" colspan="8"><span class="loading-ring small" aria-hidden="true"></span>正在同步预警队列</td></tr>';
+  $('#alertRows').innerHTML = canBusinessRead ? '<tr><td class="empty-row" colspan="8"><span class="loading-ring small" aria-hidden="true"></span>正在同步预警队列</td></tr>' : '<tr><td class="empty-row" colspan="8">当前角色无预警队列访问权限。</td></tr>';
   $('#retryAlerts').hidden = true;
 
   const results = await Promise.allSettled([
     api.overview(state.filters, { signal: controller.signal }),
     api.trend(state.filters, { signal: controller.signal }),
     api.rankings(state.filters, { signal: controller.signal }),
-    api.alerts(state.filters, { signal: controller.signal }),
+    canBusinessRead ? api.alerts(state.filters, { signal: controller.signal }) : Promise.resolve(null),
   ]);
   if (controller.signal.aborted || sequence !== state.refreshSequence) return null;
 
@@ -927,7 +931,9 @@ async function loadDashboard({ announceResult = false } = {}) {
     showInlineState('#teamRankState', 'error', rankingsResult.reason.message, () => loadDashboard());
     showInlineState('#contentRankState', 'error', rankingsResult.reason.message, () => loadDashboard());
   }
-  if (alertsResult.status === 'fulfilled') {
+  if (!canBusinessRead) {
+    state.alerts = null;
+  } else if (alertsResult.status === 'fulfilled') {
     state.alerts = alertsResult.value;
     renderAlerts();
   } else {
@@ -940,6 +946,10 @@ async function loadDashboard({ announceResult = false } = {}) {
     setConnectionStatus('ready', '数据已连接');
     hideSyncRecovery();
     if (announceResult) showToast('数据已刷新至最新状态');
+  } else if (results.some((result) => result.status === 'rejected' && result.reason instanceof ApiError && result.reason.status === 403)) {
+    setConnectionStatus('ready', '权限受限');
+    hideSyncRecovery();
+    if (announceResult) showToast('部分数据不在当前账号的授权范围内。', 'error');
   } else if (failures < 4) {
     setConnectionStatus('error', '部分数据异常');
     if (announceResult) showToast('部分数据同步失败，可在对应区域重试。', 'error');
@@ -951,6 +961,11 @@ async function loadDashboard({ announceResult = false } = {}) {
 }
 
 async function loadAlerts({ scroll = false } = {}) {
+  if (!state.user?.capabilities?.includes('business.read')) {
+    state.alerts = null;
+    $('#alertRows').innerHTML = '<tr><td class="empty-row" colspan="8">当前角色无预警队列访问权限。</td></tr>';
+    return;
+  }
   state.alertsController?.abort();
   const controller = new AbortController();
   state.alertsController = controller;
@@ -1097,6 +1112,9 @@ function setupEvents() {
     button.textContent = '重新同步看板';
   });
   $('#exportBtn').addEventListener('click', exportSummary);
+  $('#logoutBtn').addEventListener('click', async () => {
+    try { await api.logout(); } finally { window.location.assign(api.loginUrl()); }
+  });
   $('#focusP0Btn').addEventListener('click', () => {
     state.filters.priority = 'P0';
     syncPriorityButtons();
@@ -1128,10 +1146,29 @@ function setupEvents() {
   });
 }
 
-function init() {
+async function init() {
   setupMetricDeck();
   setupNavigation();
   setupEvents();
+  try {
+    state.user = await api.me();
+    $('#currentUser').textContent = `${state.user.display_name} · ${state.user.roles.join(', ')}`;
+    $('#logoutBtn').hidden = false;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      window.location.assign(api.loginUrl());
+      return;
+    }
+    showToast('无法确认登录状态，请稍后重试。', 'error');
+    return;
+  }
+  if (state.user.capabilities.includes('security.manage') && !state.user.capabilities.includes('aggregate.read')) {
+    setConnectionStatus('ready', '安全管理');
+    $('#journeyState').textContent = '安全管理员不访问客户经营数据。';
+    $('#journeyState').classList.add('visible');
+    $('#alertRows').innerHTML = '<tr><td class="empty-row" colspan="8">安全管理角色不展示客户数据。</td></tr>';
+    return;
+  }
   loadDashboard();
 }
 

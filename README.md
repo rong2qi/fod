@@ -34,6 +34,8 @@ $env:FOD_BASE_URL = "http://127.0.0.1:8000/"
 npm run real-api
 ```
 
+本地离线验证只覆盖应用、脚本和浏览器控制逻辑；不等同于 Docker/Compose 健康检查、Caddy、PostgreSQL 备份恢复、定时或异机备份、公网 TLS、云端可用性或正式数据切换的运行证据。此类操作需要单独授权并按部署手册执行。
+
 ## 数据与部署
 
 - CSV 模板与导入说明：[backend/README.md](backend/README.md)
@@ -51,3 +53,5 @@ sudo bash deploy/scripts/configure-private-access.sh
 ```
 
 脚本交互读取用户名并静默读取两次密码，密码通过 stdin 交给 Caddy 哈希，不进入 Git、命令行参数或日志。部署元数据及必要凭据仅保存在服务器 `/opt/fod/secrets` 的 root-only 文件中。具体安全边界与正式客户数据上线前要求见 [SECURITY.md](SECURITY.md)。
+
+生产应用登录还必须在 root-only `fod.env` 配置 `PUBLIC_ORIGIN`、OIDC issuer/client/secret 和固定的 `AUTH_ENCRYPTION_KEY`。启动会拒绝 HTTP、带 query/fragment 的公开地址、非空 CORS 和缺失或无效的 Fernet key；不得以临时 key 替代长期受管 secret。

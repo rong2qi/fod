@@ -266,6 +266,7 @@ def import_alerts(db: Session, rows: list[dict[str, str]], mode: str) -> ImportR
                 raise RowValidationError("invalid_status", f"不支持的 status：{status}")
             amount = _decimal(row.get("amount", ""), "amount")
             group = _group(row.get("project_group", ""), groups)
+            source_group = _group(row.get("source_project_group", ""), groups)
             project_code = _project_code(row.get("project_code", ""))
             if status != "open" and (group is None or project_code is None):
                 raise RowValidationError("incomplete_claim", "非 open 预警必须提供 project_group 和 project_code")
@@ -280,6 +281,8 @@ def import_alerts(db: Session, rows: list[dict[str, str]], mode: str) -> ImportR
                 "source_name": _bounded(row.get("source_name", ""), "source_name", 120),
                 "amount": amount,
                 "currency": _currency(row.get("currency", ""), amount) or "CNY",
+                "source_project_group_id": source_group.id if source_group else None,
+                "channel": _bounded(row.get("channel", ""), "channel", 64),
                 "project_group_id": group.id if group else None,
                 "project_code": project_code,
                 "claimed_by": _bounded(row.get("claimed_by", ""), "claimed_by", 80),

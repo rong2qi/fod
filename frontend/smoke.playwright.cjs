@@ -11,6 +11,7 @@ const { chromium } = require('playwright');
 const FRONTEND_DIR = __dirname;
 const STATIC_FILES = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
+  ['/auth/login', ['index.html', 'text/html; charset=utf-8']],
   ['/index.html', ['index.html', 'text/html; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
@@ -160,7 +161,7 @@ const RESULT_STATUS = {
   closed: 'closed',
 };
 
-function apiController({ mode = 'normal', delay = 0, alertStatus = 'open', failRefreshAfterMutation = false } = {}) {
+function apiController({ mode = 'normal', delay = 0, alertStatus = 'open', failRefreshAfterMutation = false, profile, meStatus = 200, forbiddenPath = null } = {}) {
   return {
     mode,
     delay,
@@ -170,6 +171,9 @@ function apiController({ mode = 'normal', delay = 0, alertStatus = 'open', failR
     alert: alertRecord(alertStatus),
     mutations: [],
     requests: [],
+    profile: profile || { id: 'smoke-user', email: 'smoke@example.test', display_name: 'Smoke Operator', roles: ['ops_admin'], capabilities: ['aggregate.read', 'business.read', 'business.write'], csrf_token: 'smoke-csrf' },
+    meStatus,
+    forbiddenPath,
   };
 }
 
@@ -178,7 +182,7 @@ async function fulfillJson(route, status, payload) {
 }
 
 function installApi(page, controller) {
-  return page.route('**/api/v1/**', async (route) => {
+  const apiRoute = page.route('**/api/v1/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     controller.requests.push({
@@ -189,6 +193,16 @@ function installApi(page, controller) {
     if (controller.delay) await new Promise((resolve) => setTimeout(resolve, controller.delay));
     if (controller.failAll) {
       await fulfillJson(route, 503, { error: { code: 'service_down', message: '服务暂不可用，请稍后重试。' } });
+      return;
+    }
+
+    if (url.pathname.endsWith('/auth/me')) {
+      await fulfillJson(route, controller.meStatus, controller.meStatus === 200 ? controller.profile : { error: { code: 'authentication_required', message: '需要登录' } });
+      return;
+    }
+
+    if (controller.forbiddenPath && url.pathname.endsWith(controller.forbiddenPath)) {
+      await fulfillJson(route, 403, { error: { code: 'permission_denied', message: '当前账号没有此操作权限' } });
       return;
     }
 
@@ -256,6 +270,11 @@ function installApi(page, controller) {
     }
     await fulfillJson(route, 404, { error: { code: 'not_found', message: 'Not found' } });
   });
+  const logoutRoute = page.route('**/auth/logout', async (route) => {
+    controller.requests.push({ method: route.request().method(), pathname: new URL(route.request().url()).pathname, csrf: route.request().headers()['x-csrf-token'] });
+    await route.fulfill({ status: 204 });
+  });
+  return Promise.all([apiRoute, logoutRoute]);
 }
 
 async function waitConnected(page) {
@@ -401,6 +420,45 @@ async function testResponsive(browser, baseUrl) {
   console.log('✓ responsive 1600 / 1440 / 1280 / 1024 / 768');
 }
 
+async function testAuthCapabilities(browser, baseUrl) {
+  const viewer = apiController({ profile: { id: 'viewer', email: 'viewer@example.test', display_name: 'Viewer', roles: ['viewer'], capabilities: ['aggregate.read'], csrf_token: 'viewer-csrf' } });
+  const viewerPage = await openPage(browser, baseUrl, viewer);
+  await waitConnected(viewerPage);
+  assert.equal(viewer.requests.some((item) => item.pathname?.endsWith('/alerts')), false);
+  assert.equal(await viewerPage.locator('[data-alert-action]').count(), 0);
+  await viewerPage.close();
+  const admin = apiController({ profile: { id: 'admin', email: 'admin@example.test', display_name: 'Admin', roles: ['app_admin'], capabilities: ['security.manage'], csrf_token: 'admin-csrf' } });
+  const adminPage = await openPage(browser, baseUrl, admin);
+  await adminPage.locator('#dataStatus').filter({ hasText: '安全管理' }).waitFor();
+  assert.equal(admin.requests.filter((item) => item.pathname?.includes('/api/v1/') && !item.pathname.endsWith('/auth/me')).length, 0);
+  await adminPage.close();
+  const denied = apiController({ meStatus: 401 });
+  const deniedPage = await openPage(browser, baseUrl, denied);
+  await deniedPage.waitForTimeout(300);
+  assert.match(deniedPage.url(), /\/auth\/login$/);
+  await deniedPage.close();
+  console.log('✓ auth redirect / viewer scope / app-admin empty state');
+}
+
+async function testAuthorizationFailureAndLogout(browser, baseUrl) {
+  const forbidden = apiController({ forbiddenPath: '/alerts' });
+  const forbiddenPage = await openPage(browser, baseUrl, forbidden);
+  await forbiddenPage.waitForFunction(() => document.querySelector('#dataStatus')?.textContent.includes('权限受限'));
+  assert.match(await forbiddenPage.locator('#dataStatus').innerText(), /权限受限/);
+  assert.doesNotMatch(await forbiddenPage.locator('#dataStatus').innerText(), /连接失败/);
+  await forbiddenPage.close();
+
+  const logout = apiController();
+  const logoutPage = await openPage(browser, baseUrl, logout);
+  await waitConnected(logoutPage);
+  await logoutPage.locator('#logoutBtn').click();
+  await logoutPage.waitForURL(/\/auth\/login$/);
+  const logoutRequest = logout.requests.find((item) => item.pathname === '/auth/logout');
+  assert.deepEqual(logoutRequest, { method: 'POST', pathname: '/auth/logout', csrf: 'smoke-csrf' });
+  await logoutPage.close();
+  console.log('✓ 403 authorization state / logout CSRF token / auth redirect');
+}
+
 (async () => {
   const { server, baseUrl } = await startStaticServer();
   const executablePath = browserExecutable();
@@ -412,6 +470,8 @@ async function testResponsive(browser, baseUrl) {
     await testClaimAndRecovery(browser, baseUrl);
     await testFollowupResults(browser, baseUrl);
     await testResponsive(browser, baseUrl);
+    await testAuthCapabilities(browser, baseUrl);
+    await testAuthorizationFailureAndLogout(browser, baseUrl);
     console.log('All frontend smoke checks passed.');
   } finally {
     await browser?.close();

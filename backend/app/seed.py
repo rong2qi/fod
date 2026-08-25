@@ -273,6 +273,9 @@ def seed_demo_data(db: Session, timezone_name: str = "Asia/Shanghai") -> bool:
     for index, spec in enumerate(alert_specs):
         customer, alert_type, reason, priority, score, source, amount = spec
         created = (alert_base + timedelta(minutes=index * 14)).astimezone(timezone.utc)
+        focus_group = groups["zod"] if index < 3 else groups[GROUPS[index % len(GROUPS)]]
+        channel = CHANNELS[index % len(CHANNELS)]
+        content = CONTENTS[index % len(CONTENTS)]
         alert = CustomerAlert(
             dedupe_key=f"seed:{customer}:{alert_type}",
             customer_key=customer,
@@ -284,15 +287,14 @@ def seed_demo_data(db: Session, timezone_name: str = "Asia/Shanghai") -> bool:
             source_name=source,
             amount=Decimal(amount) if amount else None,
             currency="CNY",
+            source_project_group_id=focus_group.id,
+            channel=channel,
             created_at=created,
             updated_at=created,
         )
         alerts.append(alert)
         db.add(alert)
         # A short anonymous journey makes the detail panel useful before live data arrives.
-        focus_group = groups["zod"] if index < 3 else groups[GROUPS[index % len(GROUPS)]]
-        channel = CHANNELS[index % len(CHANNELS)]
-        content = CONTENTS[index % len(CONTENTS)]
         db.add_all(
             [
                 _event(
@@ -356,6 +358,8 @@ def seed_demo_data(db: Session, timezone_name: str = "Asia/Shanghai") -> bool:
         source_name="视频号 · flow-poster-01",
         amount=Decimal("3280.00"),
         currency="CNY",
+        source_project_group_id=groups["zod"].id,
+        channel="视频号",
         project_group_id=groups["zod"].id,
         project_code="pay-h001od",
         claimed_by="seed",

@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models import CustomerAlert, CustomerEvent, ProjectGroup
+from app.models import CustomerAlert, CustomerEvent, MetricSnapshot, ProjectGroup
 from app.services.time_windows import period_window
 
 
@@ -136,3 +136,122 @@ def test_alert_type_filter_is_exact_and_validated(client, db: Session, groups) -
     assert response.json()["total"] == 1
     assert response.json()["items"][0]["alert_type"] == "payment_failed"
     assert client.get("/api/v1/alerts", params={"alert_type": "not-a-rule"}).status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("filter_name", "filter_value", "inactive"),
+    [
+        ("project_group", "missing", False),
+        ("source_project_group", "missing", False),
+        ("project_group", "fod", True),
+        ("source_project_group", "fod", True),
+    ],
+)
+def test_alert_project_group_filters_reject_unknown_and_inactive_groups(
+    client,
+    db: Session,
+    groups,
+    filter_name: str,
+    filter_value: str,
+    inactive: bool,
+) -> None:
+    if inactive:
+        groups["fod"].is_active = False
+        db.commit()
+
+    response = client.get("/api/v1/alerts", params={filter_name: filter_value})
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "error": {
+            "code": "unknown_project_group",
+            "message": "项目组不存在或已停用",
+        }
+    }
+
+
+def test_alert_project_group_filters_accept_active_group(client, groups) -> None:
+    response = client.get("/api/v1/alerts", params={"source_project_group": "zod"})
+
+    assert response.status_code == 200
+
+
+def test_source_filters_use_the_same_attribution_for_alerts_and_events(client, db: Session, groups) -> None:
+    timestamp = _current_timestamp()
+    _add_paid_customer(db, groups["zod"], "cus_source_zod", timestamp, "视频号")
+    _add_paid_customer(db, groups["fod"], "cus_source_fod", timestamp, "宣讲会")
+    # This alert was claimed by fod, but was triggered by a zod/video event.
+    db.add(
+        CustomerAlert(
+            dedupe_key="test:source:claimed",
+            customer_key="cus_source_zod",
+            alert_type="payment_failed",
+            reason="source filter",
+            priority="P0",
+            status="claimed",
+            score=99,
+            source_project_group_id=groups["zod"].id,
+            channel="视频号",
+            project_group_id=groups["fod"].id,
+            project_code="pay-z001od",
+            created_at=timestamp,
+            updated_at=timestamp,
+        )
+    )
+    # Unattributed historical data belongs in the all view only.
+    db.add(
+        CustomerAlert(
+            dedupe_key="test:source:historical",
+            customer_key="cus_source_history",
+            alert_type="payment_failed",
+            reason="historical",
+            priority="P1",
+            status="open",
+            score=50,
+            created_at=timestamp,
+            updated_at=timestamp,
+        )
+    )
+    db.commit()
+
+    filters = {"period": "day", "project_group": "zod", "channel": "视频号"}
+    overview = client.get("/api/v1/dashboard/overview", params=filters)
+    trend = client.get("/api/v1/dashboard/trend", params={**filters, "days": 7})
+    rankings = client.get("/api/v1/rankings", params=filters)
+    alerts = client.get("/api/v1/alerts", params={"source_project_group": "zod", "channel": "视频号"})
+
+    assert overview.status_code == trend.status_code == rankings.status_code == alerts.status_code == 200
+    assert overview.json()["metrics"]["open_alerts"] == 1
+    assert sum(point["value"] for point in trend.json()["series"][2]["points"]) == 1
+    assert rankings.json()["channels"] == [
+        {"rank": 1, "name": "视频号", "scans": 1, "registrations": 1, "paid_customers": 1, "conversion_rate": 100.0, "revenue": 1000.0}
+    ]
+    assert alerts.json()["total"] == 1
+    assert alerts.json()["items"][0]["project_group"] == "fod"
+    assert alerts.json()["items"][0]["source_project_group"] == "zod"
+
+    responsibility_queue = client.get("/api/v1/alerts", params={"project_group": "fod"})
+    assert responsibility_queue.json()["total"] == 1
+
+
+def test_dashboard_reads_live_data_not_metric_snapshots(client, db: Session, groups) -> None:
+    timestamp = _current_timestamp()
+    _add_paid_customer(db, groups["zod"], "cus_live", timestamp, "视频号")
+    db.add(
+        MetricSnapshot(
+            period_type="day",
+            snapshot_date=timestamp.date(),
+            project_group_id=None,
+            metric_key="paid_customers",
+            value=999999,
+            dimensions={"stale": True},
+        )
+    )
+    db.commit()
+
+    overview = client.get("/api/v1/dashboard/overview", params={"period": "day"}).json()
+    rankings = client.get("/api/v1/rankings", params={"period": "day"}).json()
+    trend = client.get("/api/v1/dashboard/trend", params={"period": "day", "days": 7}).json()
+    assert overview["metrics"]["paid_customers"] == 1
+    assert rankings["project_groups"][0]["paid_customers"] == 1
+    assert sum(point["value"] for point in trend["series"][1]["points"]) == 1

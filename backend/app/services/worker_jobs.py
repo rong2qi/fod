@@ -107,6 +107,8 @@ def compute_alerts(db: Session, settings: Settings) -> int:
                     source_name=source.source_name or source.channel,
                     amount=source.amount,
                     currency=source.currency or "CNY",
+                    source_project_group_id=source.project_group_id,
+                    channel=source.channel,
                     created_at=now,
                     updated_at=now,
                 )

@@ -41,6 +41,21 @@ install -d -m 0700 "$SECRETS_DIR" "$DATA_DIR/postgres" "$FOD_ROOT/backups/postgr
 umask 077
 
 if [[ ! -s "$SECRETS_DIR/fod.env" ]]; then
+  read -r -p "OIDC issuer URL (https): " oidc_issuer_url
+  read -r -p "OIDC client ID: " oidc_client_id
+  read -r -s -p "OIDC client secret (input hidden): " oidc_client_secret
+  printf '\n' >&2
+  read -r -s -p "AUTH_ENCRYPTION_KEY Fernet key (input hidden): " auth_encryption_key
+  printf '\n' >&2
+  [[ "$oidc_issuer_url" == https://* && -n "$oidc_client_id" && -n "$oidc_client_secret" && -n "$auth_encryption_key" ]] || {
+    echo "OIDC and AUTH_ENCRYPTION_KEY values are required; nothing was written." >&2
+    exit 1
+  }
+  if ! printf '%s' "$auth_encryption_key" | python3 "$SCRIPT_DIR/validate-fernet-key.py"; then
+    unset oidc_issuer_url oidc_client_id oidc_client_secret auth_encryption_key
+    echo "AUTH_ENCRYPTION_KEY is not a valid Fernet key; nothing was written." >&2
+    exit 1
+  fi
   postgres_password=$(openssl rand -hex 24)
   cat >"$SECRETS_DIR/fod.env" <<EOF
 APP_ENV=production
@@ -56,9 +71,14 @@ WORKER_INTERVAL_SECONDS=300
 WORKER_HEARTBEAT_FILE=/tmp/fod-worker-heartbeat
 WORKER_HEARTBEAT_GRACE_SECONDS=120
 LOG_LEVEL=INFO
+PUBLIC_ORIGIN=$PUBLIC_ORIGIN
+OIDC_ISSUER_URL=$oidc_issuer_url
+OIDC_CLIENT_ID=$oidc_client_id
+OIDC_CLIENT_SECRET=$oidc_client_secret
+AUTH_ENCRYPTION_KEY=$auth_encryption_key
 EOF
   chmod 0600 "$SECRETS_DIR/fod.env"
-  unset postgres_password
+  unset postgres_password oidc_issuer_url oidc_client_id oidc_client_secret auth_encryption_key
   echo "Generated $SECRETS_DIR/fod.env"
 else
   # Normalize legacy variable names and force Alembic to remain the only
@@ -76,6 +96,16 @@ else
     || printf 'WORKER_HEARTBEAT_FILE=/tmp/fod-worker-heartbeat\n' >>"$SECRETS_DIR/fod.env"
   grep -q '^WORKER_HEARTBEAT_GRACE_SECONDS=' "$SECRETS_DIR/fod.env" \
     || printf 'WORKER_HEARTBEAT_GRACE_SECONDS=120\n' >>"$SECRETS_DIR/fod.env"
+  for required_name in PUBLIC_ORIGIN OIDC_ISSUER_URL OIDC_CLIENT_ID OIDC_CLIENT_SECRET AUTH_ENCRYPTION_KEY; do
+    grep -q "^${required_name}=." "$SECRETS_DIR/fod.env" || {
+      echo "Missing $required_name in $SECRETS_DIR/fod.env; add it with root-only permissions before deployment." >&2
+      exit 1
+    }
+  done
+  if ! sed -n 's/^AUTH_ENCRYPTION_KEY=//p' "$SECRETS_DIR/fod.env" | python3 "$SCRIPT_DIR/validate-fernet-key.py"; then
+    echo "AUTH_ENCRYPTION_KEY in $SECRETS_DIR/fod.env is not a valid Fernet key; correct it before deployment." >&2
+    exit 1
+  fi
   chmod 0600 "$SECRETS_DIR/fod.env"
   echo "Keeping existing $SECRETS_DIR/fod.env"
 fi

@@ -62,6 +62,8 @@ def test_worker_creates_all_four_rules_and_handles_naive_sqlite_datetimes(
         "high_stay_no_register",
     }
     assert {alert.priority for alert in alerts} == {"P0", "P1", "P2"}
+    assert {alert.channel for alert in alerts} == {"视频号"}
+    assert {alert.source_project_group_id for alert in alerts} == {None}
 
 
 def test_worker_snapshots_use_local_period_dates_and_are_idempotent(
@@ -130,6 +132,7 @@ def test_heartbeat_is_atomic_and_failed_cycle_does_not_refresh(monkeypatch, tmp_
 
     result = worker.run_cycle_with_heartbeat(None, settings)
     original = heartbeat.read_text(encoding="utf-8")
+    original_mtime_ns = heartbeat.stat().st_mtime_ns
     payload = json.loads(original)
 
     assert result == {"alerts_created": 2, "snapshots_written": 30}
@@ -145,3 +148,4 @@ def test_heartbeat_is_atomic_and_failed_cycle_does_not_refresh(monkeypatch, tmp_
     with pytest.raises(RuntimeError, match="worker failed"):
         worker.run_cycle_with_heartbeat(None, settings)
     assert heartbeat.read_text(encoding="utf-8") == original
+    assert heartbeat.stat().st_mtime_ns == original_mtime_ns
